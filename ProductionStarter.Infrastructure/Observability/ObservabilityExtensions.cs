@@ -21,9 +21,11 @@ public static class ObservabilityExtensions
         var logger = new LoggerConfiguration()
             .MinimumLevel.Information()
             .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
+            .MinimumLevel.Override("Microsoft.EntityFrameworkCore.Database.Command", LogEventLevel.Warning)
             .Enrich.FromLogContext()
             .WriteTo.Console(outputTemplate: "[{Timestamp:HH:mm:ss} {Level:u3}] {Message:lj} {Properties:j}{NewLine}{Exception}")
             .CreateLogger();
+        Log.Logger = logger; // Serilog request logging writes through the global logger
 
         builder.Logging.ClearProviders();
         builder.Services.AddSerilog(logger, dispose: true); // also registers DiagnosticContext for UseSerilogRequestLogging

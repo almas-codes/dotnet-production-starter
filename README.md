@@ -1,147 +1,185 @@
-# Production-Ready .NET Architecture Starter 🚀
+# Production Starter for .NET: ASP.NET Core, EF Core, OpenTelemetry, Serilog, Outbox
 
-Start a production-grade ASP.NET Core application in 5 minutes.
+A production-ready ASP.NET Core 10 Web API starter using Vertical Slice Architecture, Minimal APIs, MediatR CQRS, EF Core with Dapper reads, a transactional outbox with a background publisher, OpenTelemetry tracing and metrics, Serilog logging, and EF Core migrations. It is also published as a `dotnet new` template.
 
-I got tired of the usual "Clean Architecture" templates where I had to jump across 5 different projects (Domain, Application, Infrastructure, etc.) just to add a single database column or endpoint. So, I built this template using **Vertical Slice Architecture** combined with Minimal APIs.
+Clone it or install it as a template, then add features one folder at a time.
 
-It scales incredibly well for large projects because things that change together, stay together.
+## Features
 
-## What's in the box?
-- **.NET 10 Minimal APIs:** Super fast, minimal boilerplate.
-- **Vertical Slice Architecture:** Code is grouped by *Feature* (e.g., `Orders`), not by technical layers.
-- **CQRS via MediatR:** Commands (writes) and Queries (reads) are strictly separated.
-- **PostgreSQL & EF Core:** Used for safe, transactional writes, with EF Core migrations applied on startup.
-- **Dapper:** Used for blazing-fast reads directly from the database.
-- **The Outbox Pattern:** The order and its event are saved in one transaction. A background publisher delivers the events through MediatR. Several instances can run at once.
-- **Global Error Handling:** Clean `ProblemDetails` responses out of the box.
-- **OpenTelemetry & Serilog:** Traces and metrics over OTLP (set `OpenTelemetry:OtlpEndpoint`), structured logs with a `RequestId` on every line.
-- **Integration Tests:** End-to-end tests against a real PostgreSQL database.
+- **Vertical Slice Architecture:** code is grouped by feature (`Orders`), not by technical layer. See [Architecture](#architecture).
+- **Minimal APIs with CQRS:** endpoints send commands and queries through MediatR.
+- **EF Core writes, Dapper reads:** the write side uses EF Core; the read side runs raw SQL with Dapper.
+- **Transactional outbox:** the order and its event are saved in one transaction. A background publisher delivers the events. See [Outbox pattern](#outbox-pattern).
+- **OpenTelemetry:** traces and metrics for ASP.NET Core, HttpClient, the runtime, and Npgsql, exported over OTLP. See [Observability](#observability).
+- **Serilog:** structured logs, with a `RequestId` on every line for a request. See [Observability](#observability).
+- **EF Core migrations:** applied automatically at startup.
+- **Global error handling:** unhandled exceptions become `ProblemDetails` responses.
+- **Integration tests:** `WebApplicationFactory` tests that run against a real PostgreSQL database.
+- **`dotnet new` template:** `production-starter`, which renames every project to your name.
 
----
+## What you get out of the box
 
-## 🧩 Use it as a template
+| Concern | What is included |
+|---|---|
+| HTTP API | Minimal API endpoints, Swagger UI in Development, `X-Request-Id` on every response |
+| Data | PostgreSQL, EF Core `AppDbContext`, migrations (`InitialCreate`), Dapper query factory |
+| Events | Outbox table written with the order, MediatR publisher hosted in the API process |
+| Observability | OpenTelemetry traces and metrics, OTLP exporter (optional), Serilog console logs, request logging |
+| Errors | `GlobalExceptionHandler` and `ProblemDetails` |
+| Tests | xUnit, FluentAssertions, `WebApplicationFactory`, outbox and telemetry tests |
+| Packaging | `dotnet new production-starter` template |
 
-Install the template from a local clone, then create a project with your own name:
+## Quick start
+
+Requirements: the .NET 10 SDK and PostgreSQL on `localhost:5432` (the sample connection string uses user `postgres` and password `admin`).
+
+Run the API from a clone:
+
+```bash
+git clone https://github.com/almas-codes/dotnet-production-starter.git
+cd dotnet-production-starter
+dotnet run --project ProductionStarter.Api
+```
+
+Migrations run on startup, so the tables are created before the first request. Create an order with the request in [`ProductionStarter.Api/ProductionStarter.Api.http`](ProductionStarter.Api/ProductionStarter.Api.http), or with curl:
+
+```bash
+curl -i -X POST http://localhost:5187/api/orders -H "Content-Type: application/json" \
+  -d '{"customerId":"customer-123","totalAmount":100,"items":[{"productId":"prod-1","quantity":2,"unitPrice":50}]}'
+```
+
+Create a new project from the template:
 
 ```bash
 dotnet new install ./dotnet-production-starter
 dotnet new production-starter -n MyShop -o MyShop
+cd MyShop
+dotnet build MyShop.slnx
 ```
 
-`-n` sets the name used for every project, namespace and file, so `ProductionStarter.Api` becomes `MyShop.Api`. To remove it later, run `dotnet new uninstall ./dotnet-production-starter`.
+Remove the template later with `dotnet new uninstall ./dotnet-production-starter`.
 
----
+## Architecture
 
-## 🛠️ How to Add a New Feature / Endpoint
+Each feature is a folder with its commands, queries, and endpoints. Projects depend in one direction:
 
-One of the best things about Vertical Slice Architecture is how easy it is to add a new feature. You don't need to touch 10 files across the solution. Everything lives in one place.
+```
+Api  ->  Features  ->  Infrastructure  ->  Core
+ |                                          ^
+ +------>  Infrastructure  ----------------+
+```
 
-Let's say you want to add **Products**. The sample only has `Orders`, so the first step adds the table.
+| Project | Contents |
+|---|---|
+| `ProductionStarter.Core` | Entities, domain events. No infrastructure code. |
+| `ProductionStarter.Infrastructure` | EF Core `AppDbContext`, migrations, Dapper connection factory, Serilog and OpenTelemetry setup |
+| `ProductionStarter.Features` | Feature slices (`Orders/Commands`, `Orders/Queries`) and the outbox publisher |
+| `ProductionStarter.Api` | Composition root: `Program.cs`, middleware, settings |
+| `ProductionStarter.IntegrationTests` | Endpoint, outbox, and telemetry tests |
 
-**Step 1: Add the entity and its table**
-Create `ProductionStarter.Core/Entities/Product.cs`:
-```csharp
-namespace ProductionStarter.Core.Entities;
+To add a feature, see [`AGENTS.md`](AGENTS.md#where-to-change-x), which lists the change for each kind of work.
 
-public class Product
-{
-    public Guid Id { get; set; }
-    public string Name { get; set; } = string.Empty;
-    public decimal Price { get; set; }
+## Observability
+
+**OpenTelemetry** is set up in [`ObservabilityExtensions.cs`](ProductionStarter.Infrastructure/Observability/ObservabilityExtensions.cs):
+
+- Traces: ASP.NET Core server spans, HttpClient spans, and Npgsql spans for each database command (EF Core and Dapper both use Npgsql).
+- Metrics: ASP.NET Core request metrics, HttpClient metrics, and runtime metrics.
+- Export: OTLP. Set the collector endpoint in `ProductionStarter.Api/appsettings.json`:
+
+```json
+"OpenTelemetry": {
+  "OtlpEndpoint": "http://localhost:4317"
 }
 ```
-In `ProductionStarter.Infrastructure/Data/AppDbContext.cs`, add `public DbSet<Product> Products => Set<Product>();` and `modelBuilder.Entity<Product>().HasKey(p => p.Id);` to `OnModelCreating`. Then generate the migration:
+
+Leave the value empty and nothing is exported. The default is gRPC on port 4317, which the OTLP collector accepts.
+
+**Serilog** writes structured logs to the console. Each request's log lines include `RequestId`, and the same value is returned in the `X-Request-Id` response header. Serilog's request logging writes one summary line per request, for example `HTTP POST /api/orders responded 201`.
+
+## Outbox pattern
+
+When an order is created, `CreateOrderCommandHandler` writes the `Order` and an `OutboxMessage` in one `SaveChangesAsync`. Either both are saved or neither is.
+
+`OutboxPublisherService`, a hosted background service in the API process, delivers the messages:
+
+1. Start a transaction and select up to 20 rows where `ProcessedOnUtc IS NULL`, ordered by `OccurredOnUtc`, with `FOR UPDATE SKIP LOCKED`.
+2. Deserialize each row using its `Type` name and publish it through MediatR's `IPublisher`.
+3. Set `ProcessedOnUtc` on success, or set `Error` and leave the row for the next batch on failure.
+4. Commit. Wait 2 seconds only when the batch was empty.
+
+**Guarantees**
+
+- **No lost events:** an event is stored in the same transaction as the order.
+- **Several instances are safe:** `SKIP LOCKED` gives each instance its own rows, so no row is handled by two instances at once.
+- **At-least-once delivery:** if the process crashes after publishing but before the commit, the batch is published again. Handlers must be idempotent.
+
+**Limits**
+
+- There is no dead-letter queue. A row that keeps failing is retried on every batch, and 20 or more such rows can hold back the rest.
+- Publishing is in-process through MediatR. Sending events to a message broker needs a handler that forwards them.
+
+## Configuration
+
+| Setting | Where | Purpose |
+|---|---|---|
+| `ConnectionStrings:DefaultConnection` | `ProductionStarter.Api/appsettings.json` | PostgreSQL connection string. Migrations run against it at startup. |
+| `OpenTelemetry:OtlpEndpoint` | `ProductionStarter.Api/appsettings.json` | OTLP collector URL. Empty disables the exporter. |
+
+Environment variables override these settings, using `__` for nested keys:
+
 ```bash
-dotnet ef migrations add AddProducts --project ProductionStarter.Infrastructure --startup-project ProductionStarter.Api --output-dir Data/Migrations
-```
-(`dotnet ef` needs the `dotnet-ef` tool: `dotnet tool install --global dotnet-ef`.) The app applies pending migrations on startup.
-
-**Step 2: Create the Feature Folder**
-Inside the `ProductionStarter.Features` project, create a new folder: `ProductionStarter.Features/Products/Commands/`.
-
-**Step 3: Define your Command**
-Create `CreateProductCommand.cs`:
-```csharp
-using MediatR;
-
-namespace ProductionStarter.Features.Products.Commands;
-
-public record CreateProductCommand(string Name, decimal Price) : IRequest<Guid>;
+ConnectionStrings__DefaultConnection="Host=localhost;Database=my_app;Username=postgres;Password=..."
+OpenTelemetry__OtlpEndpoint="http://localhost:4317"
 ```
 
-**Step 4: Handle the Logic**
-Create `CreateProductCommandHandler.cs` to handle the database write using EF Core:
-```csharp
-using MediatR;
-using ProductionStarter.Core.Entities;
-using ProductionStarter.Infrastructure.Data;
+## Testing
 
-namespace ProductionStarter.Features.Products.Commands;
+Start PostgreSQL on `localhost:5432` (user `postgres`, password `admin`), then run:
 
-public class CreateProductCommandHandler : IRequestHandler<CreateProductCommand, Guid>
-{
-    private readonly AppDbContext _dbContext;
-
-    public CreateProductCommandHandler(AppDbContext dbContext) { _dbContext = dbContext; }
-
-    public async Task<Guid> Handle(CreateProductCommand request, CancellationToken cancellationToken)
-    {
-        var product = new Product { Id = Guid.NewGuid(), Name = request.Name, Price = request.Price };
-        _dbContext.Products.Add(product);
-        await _dbContext.SaveChangesAsync(cancellationToken);
-        return product.Id;
-    }
-}
-```
-
-**Step 5: Expose the Endpoint via Minimal API**
-Create `CreateProductEndpoint.cs` and wire it up to MediatR:
-```csharp
-using MediatR;
-using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Routing;
-
-namespace ProductionStarter.Features.Products.Commands;
-
-public static class CreateProductEndpoint
-{
-    public static void MapEndpoint(IEndpointRouteBuilder app)
-    {
-        app.MapPost("/api/products", async (CreateProductCommand command, IMediator mediator, CancellationToken ct) =>
-        {
-            var id = await mediator.Send(command, ct);
-            return Results.Created($"/api/products/{id}", new { Id = id });
-        })
-        .WithTags("Products");
-    }
-}
-```
-
-**Step 6: Register the Endpoint**
-Open `ProductionStarter.Features/DependencyInjection.cs` and map your new endpoint inside `MapFeatureEndpoints()`:
-```csharp
-CreateProductEndpoint.MapEndpoint(app);
-```
-That's it! You've just added a production-ready endpoint, and its code lives in one folder.
-
----
-
-## Getting Started
-
-1. Clone this repository.
-2. Update the connection string in `ProductionStarter.Api/appsettings.json` to point to your local PostgreSQL instance.
-3. Run the API:
 ```bash
-dotnet run --project ProductionStarter.Api
+dotnet test ProductionStarter.slnx
 ```
-4. Migrations run on startup, so the tables exist before the first request. Hit the `/api/orders` endpoints (see `ProductionStarter.Api/ProductionStarter.Api.http`) right away.
 
-To run the tests, start PostgreSQL on `localhost:5432` (user `postgres`, password `admin`) and run `dotnet test ProductionStarter.slnx`. The tests drop and recreate `test_production_starter`.
+The tests use the database `test_production_starter`, which they drop and recreate through the migrations. Do not point the tests at a database you need to keep. The suite covers:
+
+- Order creation and retrieval over HTTP
+- The outbox publisher, including two publishers running at once and the failure path
+- A telemetry smoke test that checks for server spans, database spans, request metrics, and the `X-Request-Id` header
+
+## FAQ
+
+**How do I set up the outbox pattern in ASP.NET Core?**
+Write the domain event to an outbox table in the same `SaveChangesAsync` as the state change, then drain it with a background service. This repository does both: see `CreateOrderCommandHandler` and `OutboxPublisherService`, and the [Outbox pattern](#outbox-pattern) section above.
+
+**How do I run several instances of the outbox publisher safely?**
+Claim rows with `SELECT ... FOR UPDATE SKIP LOCKED` inside a transaction. The batch query in `ProductionStarter.Features/Outbox/OutboxProcessor.cs` does this, and `OutboxPublisherTests` runs two publishers against the same table.
+
+**How do I set up OpenTelemetry with ASP.NET Core and EF Core?**
+Call `AddOpenTelemetry()` with the ASP.NET Core and HttpClient instrumentation, add the `Npgsql` activity source (EF Core runs on Npgsql, so each SQL command becomes a span), and add an OTLP exporter. See [`ObservabilityExtensions.cs`](ProductionStarter.Infrastructure/Observability/ObservabilityExtensions.cs).
+
+**How do I add Serilog request logging to an ASP.NET Core Minimal API?**
+Call `builder.Services.AddSerilog(...)` so the `DiagnosticContext` is registered, set `Log.Logger`, then call `app.UseSerilogRequestLogging()`. Push a `RequestId` with `LogContext.PushProperty` in a middleware that runs before it.
+
+**Does EF Core migrate the database on startup?**
+Yes. `Program.cs` calls `Database.Migrate()` before the app starts listening. The first run creates the tables, and later runs apply only new migrations. To add a migration, run `dotnet ef migrations add <Name> --project ProductionStarter.Infrastructure --startup-project ProductionStarter.Api --output-dir Data/Migrations`.
+
+**Can I use Dapper and EF Core in the same project?**
+Yes. This starter writes with EF Core and reads with Dapper over `ISqlConnectionFactory`, so each side can use the tool that fits it.
+
+**Is this a Clean Architecture template?**
+No. It uses Vertical Slice Architecture: a feature's code is in one folder, and layers are kept to a few projects. The [Architecture](#architecture) section explains the dependency rules.
+
+## Roadmap
+
+- Dead-letter handling for outbox rows that keep failing
+- Forwarding outbox events to a message broker
+- Health checks
+
+## License
+
+No license file has been added to this repository yet, so the code is not licensed for reuse until one is added.
 
 ## Contributing
-If you've got ideas on how to make this template even better, feel free to open a PR!
 
----
-
-### SEO & Keywords
-*ASP.NET Core 10 Web API Template, Vertical Slice Architecture C#, CQRS MediatR Example .NET, Dapper vs EF Core CQRS, Open Source .NET Boilerplate, Production Ready .NET Microservices, PostgreSQL EF Core Outbox Pattern, Minimal API Best Practices, OpenTelemetry C# Setup, High Performance API .NET 10, Enterprise .NET Architecture Github.*
+Ideas and pull requests are welcome. Run `dotnet build ProductionStarter.slnx` and `dotnet test ProductionStarter.slnx` before you open one.
