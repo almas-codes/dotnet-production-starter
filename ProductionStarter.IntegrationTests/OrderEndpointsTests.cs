@@ -7,7 +7,8 @@ using ProductionStarter.Core.Entities;
 
 namespace ProductionStarter.IntegrationTests;
 
-public class OrderEndpointsTests : IClassFixture<CustomWebApplicationFactory>
+[Collection("Database")]
+public class OrderEndpointsTests
 {
     private readonly HttpClient _client;
 

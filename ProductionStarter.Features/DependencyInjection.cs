@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Routing;
 using ProductionStarter.Features.Orders.Commands;
 using ProductionStarter.Features.Orders.Queries;
+using ProductionStarter.Features.Outbox;
 
 namespace ProductionStarter.Features;
 
@@ -13,6 +14,8 @@ public static class DependencyInjection
         {
             cfg.RegisterServicesFromAssembly(typeof(DependencyInjection).Assembly);
         });
+
+        services.AddHostedService<OutboxPublisherService>();
 
         return services;
     }

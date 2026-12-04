@@ -1,0 +1,24 @@
+{
+  "$schema": "http://json.schemastore.org/template",
+  "author": "Almas Khan",
+  "classifications": [ "Web", "API", "Starter" ],
+  "identity": "AlmasKhan.ProductionStarter.Template",
+  "name": "Production-ready ASP.NET Core Web API starter",
+  "description": "Vertical Slice Architecture, Minimal APIs, MediatR CQRS, EF Core + Dapper, transactional outbox, OpenTelemetry and Serilog.",
+  "shortName": "production-starter",
+  "sourceName": "ProductionStarter",
+  "preferNameDirectory": true,
+  "tags": {
+    "language": "C#",
+    "type": "project"
+  },
+  "sources": [
+    {
+      "modifiers": [
+        {
+          "exclude": [ ".git/**", ".vs/**", "**/bin/**", "**/obj/**", "**/TestResults/**" ]
+        }
+      ]
+    }
+  ]
+}

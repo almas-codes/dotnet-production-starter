@@ -1,6 +1,19 @@
 @ProductionStarter.Api_HostAddress = http://localhost:5187
 
-GET {{ProductionStarter.Api_HostAddress}}/weatherforecast/
+### Create an order (returns 201 with a Location header)
+POST {{ProductionStarter.Api_HostAddress}}/api/orders
+Content-Type: application/json
+
+{
+  "customerId": "customer-123",
+  "totalAmount": 100,
+  "items": [
+    { "productId": "prod-1", "quantity": 2, "unitPrice": 50 }
+  ]
+}
+
+### Get an order by id (replace the id with the one from the Location header)
+GET {{ProductionStarter.Api_HostAddress}}/api/orders/00000000-0000-0000-0000-000000000000
 Accept: application/json
 
 ###
